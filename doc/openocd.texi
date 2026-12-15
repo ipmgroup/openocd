@@ -594,6 +594,9 @@ produced, PDF schematics are easily found and it is easy to make.
 @item @b{am335xgpio}
 @* A Texas Instruments AM335x-based board (e.g. BeagleBone Black) using the GPIO pins of the expansion headers.
 
+@item @b{rockchipgpio}
+@* A Rockchip RV1103/RV1106-based board (e.g. Luckfox Pico) using the GPIO pins of the headers.
+
 @item @b{jtag_vpi}
 @* A JTAG driver acting as a client for the JTAG VPI server interface.
 @* Link: @url{http://github.com/fjullien/jtag_vpi}
@@ -3669,6 +3672,38 @@ speed_coeff defaults to 600000 and speed_offset defaults to 575.
 @end deffn
 
 See @file{interface/beaglebone-swd-native.cfg} for a sample configuration file.
+
+@end deffn
+
+@deffn {Interface Driver} {rockchipgpio} The Rockchip RV1103 and RV1106 SoCs
+are used on the Luckfox Pico boards, which expose some of the GPIOs on their
+headers.
+
+For maximum performance the driver accesses the memory-mapped registers of the
+GPIO controllers (version 2, version register 0x01000C2B or 0x0101157C)
+through /dev/mem,
+so it must run as root. It only maps the controllers that a configured signal
+uses and checks their version register. It does not change the pin
+multiplexing: the pins must already be GPIOs, which is the default for pins
+that no device tree node claims. The driver restores the GPIO state on exit.
+
+GPIO controllers 0 to 4 are available; @var{chip} in
+@ref{adapter gpio, @command{adapter gpio}} is the controller number, e.g.
+GPIO1_D3 is @code{27 -chip 1}.
+
+@deffn {Config Command} {rockchipgpio speed_coeffs} @var{speed_coeff} @var{speed_offset}
+Set SPEED_COEFF and SPEED_OFFSET for delay calculations. If unspecified
+speed_coeff defaults to 238000 and speed_offset defaults to 149,
+measured on a Luckfox Pico Mini B; the highest SWCLK there is about 1.6 MHz.
+@end deffn
+
+@deffn {Config Command} {rockchipgpio chip_base} @var{chip} [@var{address}]
+Show or set the physical base address of GPIO controller @var{chip}. The
+defaults are those of the RV1106; set them for another Rockchip SoC with a
+version 2 GPIO controller.
+@end deffn
+
+See @file{interface/luckfox-pico-mini.cfg} for a sample configuration file.
 
 @end deffn
 

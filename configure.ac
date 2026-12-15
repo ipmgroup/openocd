@@ -219,7 +219,8 @@ m4_define([HOST_ARM_BITBANG_ADAPTERS],
 m4_define([HOST_ARM_OR_AARCH64_BITBANG_ADAPTERS],
 	[[[bcm2835gpio], [Bitbanging on BCM2835 (as found in Raspberry Pi)], [BCM2835GPIO]],
 	[[imx_gpio], [Bitbanging on NXP IMX processors], [IMX_GPIO]],
-	[[am335xgpio], [Bitbanging on AM335x (as found in Beaglebones)], [AM335XGPIO]]])
+	[[am335xgpio], [Bitbanging on AM335x (as found in Beaglebones)], [AM335XGPIO]],
+	[[rockchipgpio], [Bitbanging on Rockchip RV1106 (Luckfox Pico)], [ROCKCHIPGPIO]]])
 
 m4_define([DUMMY_ADAPTER],
 	[[[dummy], [Dummy Adapter], [DUMMY]]])
@@ -669,6 +670,10 @@ AS_IF([test "x$enable_imx_gpio" != "xno"], [
 ])
 
 AS_IF([test "x$enable_am335xgpio" != "xno"], [
+  build_bitbang=yes
+])
+
+AS_IF([test "x$enable_rockchipgpio" != "xno"], [
   build_bitbang=yes
 ])
 

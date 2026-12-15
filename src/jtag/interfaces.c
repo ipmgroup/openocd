@@ -137,6 +137,9 @@ struct adapter_driver *adapter_drivers[] = {
 #if BUILD_RLINK == 1
 		&rlink_adapter_driver,
 #endif
+#if BUILD_ROCKCHIPGPIO == 1
+		&rockchipgpio_adapter_driver,
+#endif
 #if BUILD_RSHIM == 1
 		&rshim_dap_adapter_driver,
 #endif

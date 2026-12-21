@@ -53,12 +53,18 @@ proc find {filename} {
 		andestech
 		bouffalolab
 		broadcom
+		cirrus
+		cortina
 		espressif
+		generalplus
 		gigadevice
 		hisilicon
 		infineon
+		intel
 		lattice
+		marvell
 		microchip
+		nanoxplore
 		nordic
 		nuvoton
 		nxp
@@ -69,6 +75,7 @@ proc find {filename} {
 		rockchip
 		samsung
 		sifive
+		sigma
 		silabs
 		st
 		synwit

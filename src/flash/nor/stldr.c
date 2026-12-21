@@ -10,10 +10,11 @@
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
-#include <helper/replacements.h>
 
 #ifdef HAVE_ELF_H
 #include <elf.h>
+#else
+#include "replacements/musl-elf.h"
 #endif
 
 #include <helper/align.h>

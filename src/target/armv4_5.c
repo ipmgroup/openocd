@@ -177,11 +177,11 @@ const char *arm_mode_name(unsigned int psr_mode)
 	return "UNRECOGNIZED";
 }
 
-/** Return true iff the parameter denotes a valid ARM processor mode. */
+/** Return true iff the parameter denotes an ARMv4/5 processor mode. */
 bool is_arm_mode(unsigned int psr_mode)
 {
 	for (unsigned int i = 0; i < ARRAY_SIZE(arm_mode_data); i++) {
-		if (arm_mode_data[i].psr == psr_mode)
+		if (arm_mode_data[i].psr == psr_mode && arm_mode_data[i].indices)
 			return true;
 	}
 	return false;
@@ -213,8 +213,19 @@ int arm_mode_to_number(enum arm_mode mode)
 	case ARM_MODE_HYP:
 		return 8;
 	default:
-		LOG_ERROR("invalid mode value encountered %d", mode);
-		return -1;
+		LOG_ERROR("BUG: invalid ARM mode value encountered %d", mode);
+		/*
+		 * is_arm_mode() rejects every mode without a register map row,
+		 * so a guarded caller cannot get here. Not every user of
+		 * ARMV4_5_CORE_REG_MODE() is guarded, though, and -1 would
+		 * index armv4_5_core_reg_map out of bounds. Return a valid row
+		 * instead: these modes have no correct one, so this is a
+		 * backstop, not a mapping, and the error above is still
+		 * reported. Returning a value here also keeps the function
+		 * total, which is what the Static Analyzer needs in order to
+		 * bound the index.
+		 */
+		return 0;
 	}
 }
 
@@ -464,14 +475,14 @@ void arm_set_cpsr(struct arm *arm, uint32_t cpsr)
 		arm->cpsr->dirty = false;
 	}
 
+	if (!is_arm_mode(mode)) {
+		LOG_TARGET_ERROR(arm->target,
+			"BUG: invalid ARM mode value encountered %d", mode);
+		mode = ARM_MODE_USR;
+	}
 	arm->core_mode = mode;
 
-	/* mode_to_number() warned; set up a somewhat-sane mapping */
 	num = arm_mode_to_number(mode);
-	if (num < 0) {
-		mode = ARM_MODE_USR;
-		num = 0;
-	}
 
 	arm->map = &armv4_5_core_reg_map[num][0];
 	arm->spsr = (mode == ARM_MODE_USR || mode == ARM_MODE_SYS)

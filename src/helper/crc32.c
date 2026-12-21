@@ -12,39 +12,100 @@
 #include "config.h"
 #endif
 
-#include "crc32.h"
+#include "helper/crc32.h"
+#include "helper/log.h"
+#include "server/server.h"
+
 #include <stdint.h>
 #include <stddef.h>
 
-static uint32_t crc_le_step(uint32_t poly, uint32_t crc, uint32_t data_in,
-		unsigned int data_bits)
+/**
+ * CRC32 polynomials commonly used for little and big endian CRC32
+ */
+#define CRC32_POLY_LE	0xedb88320
+#define CRC32_POLY_BE	0x04c11db7
+
+#define KEEP_ALIVE_CHUNK_SIZE 65536
+
+static uint32_t *table_crc32_le;
+static uint32_t *table_crc32_be;
+
+int crc32_le(uint32_t seed, const uint8_t *data, size_t data_len,
+		uint32_t *crc)
 {
-	for (unsigned int i = 0; i < data_bits; i++) {
-		uint32_t d, c;
-		d = ((data_in >> i) & 0x1) ? 0xffffffff : 0;
-		c = (crc & 0x1) ? 0xffffffff : 0;
-		crc = crc >> 1;
-		crc = crc ^ ((d ^ c) & poly);
+	if (!table_crc32_le) {
+		table_crc32_le = malloc(256 * sizeof(*table_crc32_le));
+		if (!table_crc32_le) {
+			LOG_ERROR("Out of memory");
+			return ERROR_FAIL;
+		}
+		for (unsigned int i = 0; i < 256; i++) {
+			uint32_t c = i;
+			for (unsigned int j = 0; j < 8; j++)
+				c = c & 1 ? (c >> 1) ^ CRC32_POLY_LE : c >> 1;
+			table_crc32_le[i] = c;
+		}
 	}
 
-	return crc;
+	while (data_len) {
+		size_t chunk = MIN(data_len, KEEP_ALIVE_CHUNK_SIZE);
+
+		for (size_t i = 0; i < chunk; i++)
+			seed = (seed >> 8) ^ table_crc32_le[(seed ^ data[i]) & 0xff];
+
+		data += chunk;
+		data_len -= chunk;
+
+		keep_alive();
+
+		if (openocd_is_shutdown_pending())
+			return ERROR_SERVER_INTERRUPTED;
+	}
+
+	*crc = seed;
+
+	return ERROR_OK;
 }
 
-uint32_t crc32_le(uint32_t poly, uint32_t seed, const void *_data,
-		size_t data_len)
+int crc32_be(uint32_t seed, const uint8_t *data, size_t data_len,
+		uint32_t *crc)
 {
-	if (((uintptr_t)_data & 0x3) || (data_len & 0x3)) {
-		/* data is unaligned, processing data one byte at a time */
-		const uint8_t *data = _data;
-		for (size_t i = 0; i < data_len; i++)
-			seed = crc_le_step(poly, seed, data[i], 8);
-	} else {
-		/* data is aligned, processing 32 bit at a time */
-		data_len >>= 2;
-		const uint32_t *data = _data;
-		for (size_t i = 0; i < data_len; i++)
-			seed = crc_le_step(poly, seed, data[i], 32);
+	if (!table_crc32_be) {
+		table_crc32_be = malloc(256 * sizeof(*table_crc32_be));
+		if (!table_crc32_be) {
+			LOG_ERROR("Out of memory");
+			return ERROR_FAIL;
+		}
+		for (unsigned int i = 0; i < 256; i++) {
+			uint32_t c = i << 24;
+			for (unsigned int j = 0; j < 8; j++)
+				c = c & 0x80000000 ? (c << 1) ^ CRC32_POLY_BE : (c << 1);
+			table_crc32_be[i] = c;
+		}
 	}
 
-	return seed;
+	while (data_len) {
+		size_t chunk = MIN(data_len, KEEP_ALIVE_CHUNK_SIZE);
+
+		for (size_t i = 0; i < chunk; i++)
+			seed = (seed << 8) ^ table_crc32_be[((seed >> 24) ^ data[i]) & 255];
+
+		data += chunk;
+		data_len -= chunk;
+
+		keep_alive();
+
+		if (openocd_is_shutdown_pending())
+			return ERROR_SERVER_INTERRUPTED;
+	}
+
+	*crc = seed;
+
+	return ERROR_OK;
+}
+
+void crc32_exit(void)
+{
+	free(table_crc32_le);
+	free(table_crc32_be);
 }

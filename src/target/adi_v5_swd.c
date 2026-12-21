@@ -51,6 +51,9 @@ static struct adiv5_dap *swd_multidrop_selected_dap;
 
 static bool swd_multidrop_in_swd_state;
 
+/* Set when the adapter returns ERROR_NOT_IMPLEMENTED for a dormant sequence */
+static bool swd_adapter_no_dormant;
+
 enum swd_recovery_mode {
 	SWD_RECOVERY_QUEUE,
 	SWD_RECOVERY_RUN
@@ -234,6 +237,8 @@ static int swd_check_dpidr_final(struct adiv5_dap *dap, uint32_t dpidr)
 			return ERROR_FAIL;
 		}
 	}
+
+	dap->dp_dpidr = dpidr;
 	return ERROR_OK;
 }
 
@@ -437,17 +442,26 @@ static int swd_connect_single(struct adiv5_dap *dap)
 
 	for (unsigned int retry_after_timeout = 0; ; ) {
 		if (dpidr_read_retval != ERROR_OK) {
-			if (dap->switch_through_dormant) {
-				if (switch_to_dormant) {
-					swd_send_sequence(dap, SWD_TO_DORMANT);
-					switch_to_dormant = false;
-				} else {
-					swd_send_sequence(dap, JTAG_TO_DORMANT);
+			retval = ERROR_NOT_IMPLEMENTED;
+			if (dap->switch_through_dormant && !swd_adapter_no_dormant) {
+				if (switch_to_dormant)
+					retval = swd_send_sequence(dap, SWD_TO_DORMANT);
+				else
+					retval = swd_send_sequence(dap, JTAG_TO_DORMANT);
+
+				if (retval != ERROR_NOT_IMPLEMENTED)
+					retval = swd_send_sequence(dap, DORMANT_TO_SWD);
+
+				if (retval == ERROR_NOT_IMPLEMENTED) {
+					LOG_DEBUG("Adapter cannot switch through dormant, use JTAG-to-SWD");
+					swd_adapter_no_dormant = true;
 				}
-				swd_send_sequence(dap, DORMANT_TO_SWD);
-			} else {
-				swd_send_sequence(dap, JTAG_TO_SWD);
 			}
+			switch_to_dormant = false;
+
+			/* Without dormant, use the direct sequence */
+			if (retval == ERROR_NOT_IMPLEMENTED)
+				swd_send_sequence(dap, JTAG_TO_SWD);
 
 			/* Clear link state, including the SELECT cache. */
 			dap->do_reconnect = false;
@@ -848,17 +862,27 @@ static void swd_quit(struct adiv5_dap *dap)
 		 * swd->switch_seq(DORMANT_TO_JTAG);
 		 */
 	} else {
+		unsigned int dp_ver = (dap->dp_dpidr & DP_DPIDR_VERSION_MASK)
+								>> DP_DPIDR_VERSION_SHIFT;
 		int retval = ERROR_NOT_IMPLEMENTED;
 
-		if (dap->switch_through_dormant)
+		if (dap->switch_through_dormant || dp_ver >= 2)
 			retval = swd->switch_seq(SWD_TO_DORMANT);
 
 		/* Fall back to the direct sequence only if the adapter cannot
 		 * send dormant sequences, not after a communication error */
 		if (retval == ERROR_OK)
-			swd->switch_seq(DORMANT_TO_JTAG);
-		else if (retval == ERROR_NOT_IMPLEMENTED)
+			retval = swd->switch_seq(DORMANT_TO_JTAG);
+
+		if (retval == ERROR_NOT_IMPLEMENTED) {
+			if (dp_ver >= 2) {
+				LOG_INFO("Adapter does not support switching through DORMANT state. SWD-to-JTAG");
+				LOG_INFO("sequence will be used instead although ARM deprecates it");
+				LOG_INFO("for the currently connected DPv%u", dp_ver);
+				LOG_INFO("The device may not leave SWD mode");
+			}
 			swd->switch_seq(SWD_TO_JTAG);
+		}
 	}
 
 	/* flush the queue to shift out the sequence before exit */

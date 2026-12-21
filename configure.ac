@@ -17,6 +17,7 @@ AS_IF([test "x$MAKEINFO" = "x"], [
 AC_SUBST([MAKEINFO])
 
 AM_INIT_AUTOMAKE([foreign -Wall -Wno-portability dist-bzip2 dist-zip subdir-objects])
+AM_SILENT_RULES([yes])
 
 AC_CONFIG_HEADERS([config.h])
 
@@ -53,11 +54,6 @@ AC_SEARCH_LIBS([clock_gettime], [rt])
 
 AC_CHECK_HEADERS([sys/socket.h])
 AC_CHECK_HEADERS([elf.h])
-
-AC_CHECK_TYPE([Elf64_Ehdr],
-	AC_DEFINE([HAVE_ELF64], [1], [Define to 1 if the system has the type 'Elf64_Ehdr'.]),
-	[], [[#include <elf.h>]])
-
 AC_CHECK_HEADERS([fcntl.h])
 AC_CHECK_HEADERS([linux/pci.h])
 AC_CHECK_HEADERS([linux/spi/spidev.h])
@@ -93,6 +89,8 @@ AC_HEADER_STDBOOL
 
 AC_C_BIGENDIAN
 
+AC_CHECK_FUNCS([getdelim])
+AC_CHECK_FUNCS([getline])
 AC_CHECK_FUNCS([strndup])
 AC_CHECK_FUNCS([strnlen])
 AC_CHECK_FUNCS([clock_gettime])
@@ -735,6 +733,9 @@ AM_CONDITIONAL([USE_LIBGPIOD], [test "x$use_libgpiod" = "xyes"])
 AM_CONDITIONAL([USE_HIDAPI], [test "x$use_hidapi" = "xyes"])
 AM_CONDITIONAL([USE_LIBJAYLINK], [test "x$use_libjaylink" = "xyes"])
 AM_CONDITIONAL([HAVE_CAPSTONE], [test "x$enable_capstone" != "xno"])
+
+AM_CONDITIONAL([REPLACE_GETDELIM], [test "x$ac_cv_func_getdelim" != "xyes"])
+AM_CONDITIONAL([REPLACE_GETLINE], [test "x$ac_cv_func_getline" != "xyes"])
 
 AM_CONDITIONAL([INTERNAL_JIMTCL], [test "x$use_internal_jimtcl" = "xyes"])
 AM_CONDITIONAL([HAVE_JIMTCL_PKG_CONFIG], [test "x$have_jimtcl_pkg_config" = "xyes"])

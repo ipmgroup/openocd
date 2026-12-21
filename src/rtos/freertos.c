@@ -20,6 +20,11 @@
 #include "target/cortex_m.h"
 
 #define FREERTOS_MAX_PRIORITIES	63
+/* Sanity limit for uxCurrentNumberOfTasks, which is read from target RAM and
+ * may be garbage before the kernel has initialised it. Not a FreeRTOS limit,
+ * but far above the task count of the targets supported here; it keeps the
+ * thread list allocation small. */
+#define FREERTOS_MAX_TASKS		1024
 
 /* FIXME: none of the _width parameters are actually observed properly!
  * you WILL need to edit more if you actually attempt to target a 8/16/64
@@ -151,6 +156,14 @@ static int freertos_update_threads(struct rtos *rtos)
 		return -2;
 	}
 
+	/* Checked before anything is read: failing later, after current_thread
+	 * has been set, would make the stop-reply name a thread that is not in
+	 * the thread list. */
+	if (rtos->symbols[FREERTOS_VAL_UX_TOP_USED_PRIORITY].address == 0) {
+		LOG_ERROR("FreeRTOS: uxTopUsedPriority is not defined, consult the OpenOCD manual for a work-around");
+		return ERROR_FAIL;
+	}
+
 	uint32_t thread_list_size = 0;
 	retval = target_read_u32(rtos->target,
 			rtos->symbols[FREERTOS_VAL_UX_CURRENT_NUMBER_OF_TASKS].address,
@@ -162,6 +175,13 @@ static int freertos_update_threads(struct rtos *rtos)
 	if (retval != ERROR_OK) {
 		LOG_ERROR("Could not read FreeRTOS thread count from target");
 		return retval;
+	}
+
+	/* Guard against uninitialized SRAM (left by boot code or a previous run) */
+	if (thread_list_size > FREERTOS_MAX_TASKS) {
+		LOG_ERROR("FreeRTOS thread count is unreasonably large, not proceeding: %" PRIu32,
+			thread_list_size);
+		return ERROR_FAIL;
 	}
 
 	/* wipe out previous thread details if any */
@@ -229,10 +249,6 @@ static int freertos_update_threads(struct rtos *rtos)
 	}
 
 	/* Find out how many lists are needed to be read from pxReadyTasksLists, */
-	if (rtos->symbols[FREERTOS_VAL_UX_TOP_USED_PRIORITY].address == 0) {
-		LOG_ERROR("FreeRTOS: uxTopUsedPriority is not defined, consult the OpenOCD manual for a work-around");
-		return ERROR_FAIL;
-	}
 	uint32_t top_used_priority = 0;
 	retval = target_read_u32(rtos->target,
 			rtos->symbols[FREERTOS_VAL_UX_TOP_USED_PRIORITY].address,

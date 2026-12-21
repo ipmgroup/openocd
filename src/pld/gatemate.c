@@ -49,67 +49,37 @@ static int gatemate_add_byte_to_bitfile(struct gatemate_bit_file *bit_file, uint
 	return ERROR_OK;
 }
 
-static int gatemate_read_cfg_line(struct gatemate_bit_file *bit_file, const char *line_buffer, size_t nread)
+static int gatemate_read_cfg_line(struct gatemate_bit_file *bit_file, const char *line_buffer, ssize_t nread)
 {
-	for (size_t idx = 0; idx < nread; ++idx) {
-		if (line_buffer[idx] == ' ') {
+	for (ssize_t idx = 0; idx < nread; ++idx) {
+		if (line_buffer[idx] == ' ' || line_buffer[idx] == '\n')
 			continue;
-		} else if (line_buffer[idx] == 0) {
+
+		if (line_buffer[idx] == 0)
 			break;
-		} else if (idx + 1 < nread) {
-			if (isxdigit((unsigned char)line_buffer[idx]) &&
-					isxdigit((unsigned char)line_buffer[idx + 1])) {
-				uint8_t byte;
-				unhexify(&byte, line_buffer + idx, 2);
-				int retval = gatemate_add_byte_to_bitfile(bit_file, byte);
-				if (retval != ERROR_OK)
-					return retval;
-			} else if (line_buffer[idx] == '/' && line_buffer[idx + 1] == '/') {
-				break;
-			}
-			++idx;
-		} else {
+
+		if (idx + 1 == nread) {
 			LOG_ERROR("parsing failed");
 			return ERROR_FAIL;
 		}
+
+		if (line_buffer[idx] == '/' && line_buffer[idx + 1] == '/')
+			break;
+
+		if (isxdigit((unsigned char)line_buffer[idx]) &&
+				isxdigit((unsigned char)line_buffer[idx + 1])) {
+			uint8_t byte;
+			unhexify(&byte, line_buffer + idx, 2);
+			int retval = gatemate_add_byte_to_bitfile(bit_file, byte);
+			if (retval != ERROR_OK)
+				return retval;
+		}
+
+		// Here we are skipping unrecognized pair of chars. Is this correct?
+
+		++idx;
 	}
 	return ERROR_OK;
-}
-
-static int gatemate_getline(char **buffer, size_t *buf_size, FILE *input_file)
-{
-	const size_t chunk_size = 32;
-	if (!*buffer)
-		*buf_size = 0;
-
-	size_t read = 0;
-	do {
-		if (read + 1 > *buf_size) {
-			char *new_buffer;
-			if (*buffer)
-				new_buffer = realloc(*buffer, *buf_size + chunk_size);
-			else
-				new_buffer = malloc(chunk_size);
-			if (!new_buffer) {
-				LOG_ERROR("Out of memory");
-				return -1;
-			}
-			*buffer = new_buffer;
-			*buf_size += chunk_size;
-		}
-
-		int c = fgetc(input_file);
-		if ((c == EOF && read) || (char)c == '\n') {
-			(*buffer)[read++] = 0;
-			return read;
-		} else if (c == EOF) {
-			return -1;
-		}
-
-		(*buffer)[read++] = (char)c;
-	} while (1);
-
-	return -1;
 }
 
 static int gatemate_read_cfg_file(struct gatemate_bit_file *bit_file, const char *filename)
@@ -124,16 +94,21 @@ static int gatemate_read_cfg_file(struct gatemate_bit_file *bit_file, const char
 	int retval = ERROR_OK;
 	char *line_buffer = NULL;
 	size_t buffer_length = 0;
-	int nread;
-	while (((nread = gatemate_getline(&line_buffer, &buffer_length, input_file)) != -1) && (retval == ERROR_OK))
-		retval = gatemate_read_cfg_line(bit_file, line_buffer, (size_t)nread);
 
-	if (line_buffer)
-		free(line_buffer);
+	while (retval == ERROR_OK) {
+		ssize_t nread = getline(&line_buffer, &buffer_length, input_file);
+		if (nread < 0)
+			break;
+
+		retval = gatemate_read_cfg_line(bit_file, line_buffer, nread);
+	}
+
+	free(line_buffer);
 
 	fclose(input_file);
 	if (retval != ERROR_OK)
 		free(bit_file->raw_file.data);
+
 	return retval;
 }
 
